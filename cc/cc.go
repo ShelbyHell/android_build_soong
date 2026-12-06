@@ -799,7 +799,8 @@ type ModuleContextIntf interface {
 
 type SharedFlags struct {
 	NumSharedFlags int
-	FlagsMap       map[string]string
+	// Keyed by flag kind and flag text without concatenating them on every lookup.
+	FlagsMap map[[2]string]string
 }
 
 type ModuleContext interface {
@@ -2045,7 +2046,7 @@ func (ctx *moduleContextImpl) getSharedFlags() *SharedFlags {
 	shared := &ctx.mod.sharedFlags
 	if shared.FlagsMap == nil {
 		shared.NumSharedFlags = 0
-		shared.FlagsMap = make(map[string]string)
+		shared.FlagsMap = make(map[[2]string]string)
 	}
 	return shared
 }

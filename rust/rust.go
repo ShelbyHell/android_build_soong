@@ -903,7 +903,7 @@ func (mod *Module) getSharedFlags() *cc.SharedFlags {
 	shared := &mod.sharedFlags
 	if shared.FlagsMap == nil {
 		shared.NumSharedFlags = 0
-		shared.FlagsMap = make(map[string]string)
+		shared.FlagsMap = make(map[[2]string]string)
 	}
 	return shared
 }

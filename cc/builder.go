@@ -568,6 +568,19 @@ func (a Objects) dedupKytheFiles(kf KytheFilePairs) KytheFilePairs {
 	return kf.dedup()
 }
 
+// getOrCreate returns the shared variable's numeric suffix, registering it on first use.
+func (sharedFlags *SharedFlags) getOrCreate(ctx android.ModuleContext, kind, flags string) string {
+	mapKey := [2]string{kind, flags}
+	n, ok := sharedFlags.FlagsMap[mapKey]
+	if !ok {
+		sharedFlags.NumSharedFlags += 1
+		n = strconv.Itoa(sharedFlags.NumSharedFlags)
+		sharedFlags.FlagsMap[mapKey] = n
+		ctx.Variable(pctx, kind+n, flags)
+	}
+	return n
+}
+
 // Generate rules for compiling multiple .c, .cpp, or .S files to individual .o files
 func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, noTidySrcs, timeoutTidySrcs android.Paths,
 	flags builderFlags, pathDeps android.Paths, cFlagsDeps android.Paths, sharedFlags *SharedFlags) Objects {
@@ -680,14 +693,7 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			// It does not save space by replacing a short name with a long one.
 			return flags
 		}
-		mapKey := kind + flags
-		n, ok := sharedFlags.FlagsMap[mapKey]
-		if !ok {
-			sharedFlags.NumSharedFlags += 1
-			n = strconv.Itoa(sharedFlags.NumSharedFlags)
-			sharedFlags.FlagsMap[mapKey] = n
-			ctx.Variable(pctx, kind+n, flags)
-		}
+		n := sharedFlags.getOrCreate(ctx, kind, flags)
 		return "$" + kind + n
 	}
 
