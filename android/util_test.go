@@ -778,43 +778,48 @@ func BenchmarkFirstUniqueStrings(b *testing.B) {
 			f:    firstUniqueMap[string],
 		},
 		{
-			name: "optimal",
+			name: "in_place",
+			f:    FirstUniqueInPlace[string],
+		},
+		{
+			name: "copy",
 			f:    FirstUniqueStrings,
 		},
 	}
-	const maxSize = 1024
-	uniqueStrings := make([]string, maxSize)
-	for i := range uniqueStrings {
-		uniqueStrings[i] = strconv.Itoa(i)
-	}
-	sameString := make([]string, maxSize)
-	for i := range sameString {
-		sameString[i] = uniqueStrings[0]
-	}
-
-	f := func(b *testing.B, imp func([]string) []string, s []string) {
-		work := make([]string, len(s))
-		b.ReportAllocs()
-		b.ResetTimer()
-		for i := 0; i < b.N; i++ {
-			copy(work, s)
-			benchmarkStringsResult = imp(work)
-		}
-	}
-
-	for n := 1; n <= maxSize; n <<= 1 {
-		b.Run(strconv.Itoa(n), func(b *testing.B) {
-			for _, implementation := range implementations {
-				b.Run(implementation.name, func(b *testing.B) {
-					b.Run("same", func(b *testing.B) {
-						f(b, implementation.f, sameString[:n])
-					})
-					b.Run("unique", func(b *testing.B) {
-						f(b, implementation.f, uniqueStrings[:n])
-					})
+	for _, kind := range []string{"short", "path"} {
+		for _, size := range []int{1, 8, 16, 32, 64, 96, 127, 128, 129, 192, 256, 1024} {
+			for _, pattern := range []string{"same", "few", "mixed", "unique"} {
+				unique := size
+				switch pattern {
+				case "same":
+					unique = 1
+				case "few":
+					unique = 8
+				case "mixed":
+					unique = max(1, size/3)
+				}
+				input := make([]string, size)
+				for i := range input {
+					input[i] = strconv.Itoa(i % unique)
+					if kind == "path" {
+						input[i] = "out/soong/.intermediates/frameworks/base/test/android_common/obj/" + input[i] + ".o"
+					}
+				}
+				b.Run(fmt.Sprintf("%s/%d/%s", kind, size, pattern), func(b *testing.B) {
+					for _, implementation := range implementations {
+						b.Run(implementation.name, func(b *testing.B) {
+							work := make([]string, len(input))
+							b.ReportAllocs()
+							b.ResetTimer()
+							for i := 0; i < b.N; i++ {
+								copy(work, input)
+								benchmarkStringsResult = implementation.f(work)
+							}
+						})
+					}
 				})
 			}
-		})
+		}
 	}
 }
 

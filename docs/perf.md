@@ -65,6 +65,26 @@ _step_ is Soong execution step. The main step is `build`. The others as
 The profiles can be inspected with `go tool pprof` from the command line or
 with _Run>Open Profiler Snapshot_ in IntelliJ IDEA.
 
+#### List utility microbenchmarks
+
+From `build/soong`, the list deduplication strategies can be compared with:
+
+```shell
+../../prebuilts/go/linux-x86/bin/go test ./android -run '^$' \
+  -bench '^BenchmarkFirstUniqueStrings$' -benchmem -benchtime=50ms -count=3
+```
+
+The `list`, `map`, and `in_place` cases all mutate a working slice restored
+before each iteration. The `copy` case additionally measures the copy required
+by the non-mutating public API; do not use it to choose the in-place dispatch
+threshold. Inputs cover short strings, paths, several duplicate distributions,
+and lengths around the current threshold.
+
+The crossover depends on the data, Go version, and hardware. Use longer runs
+to confirm small differences, and check real Soong CPU and allocation profiles
+before changing a threshold. Utility speedups do not directly measure build
+time improvements.
+
 ### Kati
 
 In general, the slow path of reading Android.mk files isn't particularly
