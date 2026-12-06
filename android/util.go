@@ -477,11 +477,28 @@ func ReverseSlice[T any](in []T) []T {
 func LastUniqueStrings(list []string) []string {
 	totalSkip := 0
 	for i := len(list) - 1; i >= totalSkip; i-- {
+		// Keep the allocation-free path for short lists and lists with few
+		// distinct strings, but bound the number of full scans for large lists.
+		if i-totalSkip >= 128 && len(list)-1-i >= 16 {
+			// Earlier passes removed every occurrence of the output suffix from
+			// the remaining prefix, so the set only needs to cover that prefix.
+			seen := make(map[string]bool, i-totalSkip+1)
+			writeIndex := i + 1
+			for readIndex := i; readIndex >= totalSkip; readIndex-- {
+				s := list[readIndex]
+				if !seen[s] {
+					seen[s] = true
+					writeIndex--
+					list[writeIndex] = s
+				}
+			}
+			return list[writeIndex:]
+		}
 		skip := 0
 		for j := i - 1; j >= totalSkip; j-- {
 			if list[i] == list[j] {
 				skip++
-			} else {
+			} else if skip > 0 {
 				list[j+skip] = list[j]
 			}
 		}

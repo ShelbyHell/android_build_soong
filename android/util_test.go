@@ -161,6 +161,10 @@ var lastUniqueStringsTestCases = []struct {
 		in:  []string{"liblog", "libdl", "libc++", "libdl", "libc", "libm"},
 		out: []string{"liblog", "libc++", "libdl", "libc", "libm"},
 	},
+	{
+		in:  []string{"", "a", "", "b", "a"},
+		out: []string{"", "b", "a"},
+	},
 }
 
 func TestLastUniqueStrings(t *testing.T) {
@@ -176,8 +180,8 @@ func TestLastUniqueStrings(t *testing.T) {
 }
 
 func TestLastUniqueStringsLarge(t *testing.T) {
-	for _, size := range []int{1, 8, 16, 32, 64, 127, 128, 129, 256, 1024} {
-		for _, unique := range []int{1, 8, 16, 17, max(1, size/3), size} {
+	for _, size := range []int{1, 8, 16, 32, 64, 127, 128, 129, 143, 144, 145, 146, 256, 1024} {
+		for _, unique := range []int{1, 8, 15, 16, 17, max(1, size/3), size} {
 			t.Run(fmt.Sprintf("size=%d/unique=%d", size, unique), func(t *testing.T) {
 				input := make([]string, size, size+5)
 				for i := range input {
@@ -203,6 +207,42 @@ func TestLastUniqueStringsLarge(t *testing.T) {
 			})
 		}
 	}
+}
+
+func FuzzLastUniqueStrings(f *testing.F) {
+	f.Add([]byte{})
+	f.Add([]byte{0, 1, 0, 2, 1})
+	unique := make([]byte, 128)
+	for i := range unique {
+		unique[i] = byte(i)
+	}
+	f.Add(unique)
+	f.Add(append(append([]byte(nil), unique...), unique...))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 1024 {
+			t.Skip()
+		}
+		input := make([]string, len(data), len(data)+5)
+		for i, value := range data {
+			input[i] = strconv.Itoa(int(value))
+		}
+		want := make([]string, 0, len(input))
+		for i, s := range input {
+			if !InList(s, input[i+1:]) {
+				want = append(want, s)
+			}
+		}
+		got := LastUniqueStrings(input)
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %v, want %v", got, want)
+		}
+		if len(got) > 0 && &got[0] != &input[len(input)-len(got)] {
+			t.Fatal("result is not the expected subslice of the input")
+		}
+		if cap(got) != cap(input)-(len(input)-len(got)) {
+			t.Fatal("result does not preserve the capacity of the input suffix")
+		}
+	})
 }
 
 func TestJoinWithPrefix(t *testing.T) {
@@ -776,7 +816,7 @@ func BenchmarkFirstUniqueStrings(b *testing.B) {
 }
 
 func BenchmarkLastUniqueStrings(b *testing.B) {
-	for _, size := range []int{8, 16, 32, 64, 128, 129, 256, 1024} {
+	for _, size := range []int{8, 16, 32, 64, 128, 129, 144, 145, 256, 1024} {
 		for _, pattern := range []string{"same", "few", "mixed", "unique"} {
 			b.Run(fmt.Sprintf("%d/%s", size, pattern), func(b *testing.B) {
 				unique := size
