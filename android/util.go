@@ -305,6 +305,16 @@ func FilterList(list []string, filter []string) (remainder []string, filtered []
 	if len(filter) == 0 {
 		return append([]string(nil), list...), nil
 	}
+	if filterSet := filterListSet(list, filter); filterSet != nil {
+		for _, l := range list {
+			if filterSet[l] {
+				filtered = append(filtered, l)
+			} else {
+				remainder = append(remainder, l)
+			}
+		}
+		return
+	}
 	for _, l := range list {
 		if InList(l, filter) {
 			filtered = append(filtered, l)
@@ -314,6 +324,16 @@ func FilterList(list []string, filter []string) (remainder []string, filtered []
 	}
 
 	return
+}
+
+// filterListSet builds a lookup set only when both lists are large enough to
+// amortize it. A filter larger than the input can be cheaper to scan, especially
+// when matches occur near its beginning.
+func filterListSet(list, filter []string) map[string]bool {
+	if len(list) < 128 || len(filter) < 32 || len(filter) > len(list) {
+		return nil
+	}
+	return setFromList(filter)
 }
 
 // FilterListByPrefixes performs the same splitting as FilterList does, but treats the passed
@@ -347,6 +367,14 @@ func RemoveListFromList(list []string, filter_out []string) (result []string) {
 	result = make([]string, 0, len(list))
 	if len(filter_out) == 0 {
 		return append(result, list...)
+	}
+	if filterSet := filterListSet(list, filter_out); filterSet != nil {
+		for _, l := range list {
+			if !filterSet[l] {
+				result = append(result, l)
+			}
+		}
+		return
 	}
 	for _, l := range list {
 		if !InList(l, filter_out) {

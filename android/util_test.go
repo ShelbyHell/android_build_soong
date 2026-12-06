@@ -438,7 +438,7 @@ func TestRemoveListFromList(t *testing.T) {
 func TestFilterListsPreserveSemantics(t *testing.T) {
 	lists := [][]string{nil, {}}
 	filters := [][]string{nil, {}}
-	for _, size := range []int{1, 8, 16, 17, 32, 33, 64, 128, 256} {
+	for _, size := range []int{1, 8, 16, 17, 31, 32, 33, 64, 127, 128, 129, 256, 1024} {
 		list := make([]string, size)
 		filter := make([]string, size)
 		for i := range list {
@@ -448,6 +448,9 @@ func TestFilterListsPreserveSemantics(t *testing.T) {
 		lists = append(lists, list)
 		filters = append(filters, filter)
 	}
+	// The input and filter may share their backing array.
+	lists = append(lists, lists[len(lists)-1][32:])
+	filters = append(filters, lists[len(lists)-1][:128])
 	for i, list := range lists {
 		for j, filter := range filters {
 			t.Run(fmt.Sprintf("list=%d/filter=%d", i, j), func(t *testing.T) {
@@ -845,7 +848,7 @@ func BenchmarkLastUniqueStrings(b *testing.B) {
 }
 
 func BenchmarkFilterLists(b *testing.B) {
-	for _, sizes := range [][2]int{{1, 128}, {8, 8}, {32, 8}, {32, 32}, {128, 8}, {128, 32}, {128, 128}, {1024, 32}, {1024, 128}, {1024, 1024}} {
+	for _, sizes := range [][2]int{{1, 128}, {8, 8}, {32, 8}, {32, 32}, {127, 32}, {128, 8}, {128, 31}, {128, 32}, {129, 33}, {128, 128}, {128, 1024}, {1024, 32}, {1024, 128}, {1024, 1024}} {
 		for _, pattern := range []string{"none", "mixed", "all"} {
 			list := make([]string, sizes[0])
 			filter := make([]string, sizes[1])
