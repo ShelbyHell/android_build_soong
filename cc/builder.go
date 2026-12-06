@@ -632,49 +632,26 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 		cFlagsDeps = append(cFlagsDeps, localCommonFlagsFile)
 	}
 
-	// Produce fully expanded flags for use by C tools, C compiles, C++ tools, C++ compiles, and asm compiles
-	// respectively.
-	toolingCflags := flags.globalCommonFlags + " " +
-		flags.globalToolingCFlags + " " +
-		flags.globalConlyFlags + " " +
-		localCommonFlags + " " +
-		flags.localToolingCFlags + " " +
-		flags.localConlyFlags + " " +
-		flags.systemIncludeFlags + " " +
-		flags.noOverrideFlags
+	// Fully expanded flags for use by C tools, C compiles, C++ tools, C++ compiles, and asm compiles
+	// respectively.  They are long and most modules only use some of them, so each one is produced when
+	// a source file first needs it.  Expanded flags always contain separators, so an empty value means
+	// that the flags have not been produced yet.
+	var toolingCflags, cflags, toolingCppflags, cppflags, asflags string
 
-	cflags := flags.globalCommonFlags + " " +
-		flags.globalCFlags + " " +
-		flags.globalConlyFlags + " " +
-		localCommonFlags + " " +
-		flags.localCFlags + " " +
-		flags.localConlyFlags + " " +
-		flags.systemIncludeFlags + " " +
-		flags.noOverrideFlags
-
-	toolingCppflags := flags.globalCommonFlags + " " +
-		flags.globalToolingCFlags + " " +
-		flags.globalToolingCppFlags + " " +
-		localCommonFlags + " " +
-		flags.localToolingCFlags + " " +
-		flags.localToolingCppFlags + " " +
-		flags.systemIncludeFlags + " " +
-		flags.noOverrideFlags
-
-	cppflags := flags.globalCommonFlags + " " +
-		flags.globalCFlags + " " +
-		flags.globalCppFlags + " " +
-		localCommonFlags + " " +
-		flags.localCFlags + " " +
-		flags.localCppFlags + " " +
-		flags.systemIncludeFlags + " " +
-		flags.noOverrideFlags
-
-	asflags := flags.globalCommonFlags + " " +
-		flags.globalAsFlags + " " +
-		localCommonFlags + " " +
-		flags.localAsFlags + " " +
-		flags.systemIncludeFlags
+	// Expand the flags for C or C++ sources into *expanded unless that has already been done.
+	expandFlags := func(expanded *string, globalCFlags, globalLangFlags, localCFlags, localLangFlags string) string {
+		if *expanded == "" {
+			*expanded = flags.globalCommonFlags + " " +
+				globalCFlags + " " +
+				globalLangFlags + " " +
+				localCommonFlags + " " +
+				localCFlags + " " +
+				localLangFlags + " " +
+				flags.systemIncludeFlags + " " +
+				flags.noOverrideFlags
+		}
+		return *expanded
+	}
 
 	var sAbiDumpFiles android.Paths
 	if flags.sAbiDump {
@@ -741,6 +718,13 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			fallthrough
 		case ".S":
 			ccCmd = "clang"
+			if asflags == "" {
+				asflags = flags.globalCommonFlags + " " +
+					flags.globalAsFlags + " " +
+					localCommonFlags + " " +
+					flags.localAsFlags + " " +
+					flags.systemIncludeFlags
+			}
 			moduleFlags = asflags
 			tidy = false
 			coverage = false
@@ -748,12 +732,20 @@ func transformSourceToObj(ctx android.ModuleContext, subdir string, srcFiles, no
 			emitXref = false
 		case ".c":
 			ccCmd = "clang"
-			moduleFlags = cflags
-			moduleToolingFlags = toolingCflags
+			moduleFlags = expandFlags(&cflags, flags.globalCFlags, flags.globalConlyFlags,
+				flags.localCFlags, flags.localConlyFlags)
+			if dump {
+				moduleToolingFlags = expandFlags(&toolingCflags, flags.globalToolingCFlags, flags.globalConlyFlags,
+					flags.localToolingCFlags, flags.localConlyFlags)
+			}
 		case ".cpp", ".cc", ".cxx", ".mm":
 			ccCmd = "clang++"
-			moduleFlags = cppflags
-			moduleToolingFlags = toolingCppflags
+			moduleFlags = expandFlags(&cppflags, flags.globalCFlags, flags.globalCppFlags,
+				flags.localCFlags, flags.localCppFlags)
+			if dump {
+				moduleToolingFlags = expandFlags(&toolingCppflags, flags.globalToolingCFlags, flags.globalToolingCppFlags,
+					flags.localToolingCFlags, flags.localToolingCppFlags)
+			}
 		case ".rs":
 			// A source provider (e.g. rust_bindgen) may provide both rs and c files.
 			// Ignore the rs files.
