@@ -1,4 +1,5 @@
 // Copyright 2015 Google Inc. All rights reserved.
+// Copyright (C) 2026 The LineageOS Project
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -298,7 +299,12 @@ func IndexListPred(pred func(s string) bool, list []string) int {
 // FilterList divides the string list into two lists: one with the strings belonging
 // to the given filter list, and the other with the remaining ones
 func FilterList(list []string, filter []string) (remainder []string, filtered []string) {
-	// InList is O(n). May be worth using more efficient lookup for longer lists.
+	if len(list) == 0 {
+		return nil, nil
+	}
+	if len(filter) == 0 {
+		return append([]string(nil), list...), nil
+	}
 	for _, l := range list {
 		if InList(l, filter) {
 			filtered = append(filtered, l)
@@ -339,6 +345,9 @@ func FilterListPred(list []string, pred func(s string) bool) (filtered []string)
 // given list and returns the result
 func RemoveListFromList(list []string, filter_out []string) (result []string) {
 	result = make([]string, 0, len(list))
+	if len(filter_out) == 0 {
+		return append(result, list...)
+	}
 	for _, l := range list {
 		if !InList(l, filter_out) {
 			result = append(result, l)
@@ -406,12 +415,12 @@ func FirstUniqueInPlace[T comparable](slice []T) []T {
 
 // firstUniqueList is an implementation of FirstUnique using an O(N^2) list comparison to look for
 // duplicates.
-func firstUniqueList[T any](in []T) []T {
+func firstUniqueList[T comparable](in []T) []T {
 	writeIndex := 0
 outer:
 	for readIndex := 0; readIndex < len(in); readIndex++ {
 		for compareIndex := 0; compareIndex < writeIndex; compareIndex++ {
-			if interface{}(in[readIndex]) == interface{}(in[compareIndex]) {
+			if in[readIndex] == in[compareIndex] {
 				// The value at readIndex already exists somewhere in the output region
 				// of the slice before writeIndex, skip it.
 				continue outer

@@ -1,4 +1,5 @@
 // Copyright 2017 Google Inc. All rights reserved.
+// Copyright (C) 2026 The LineageOS Project
 //
 // Licensed under the Apache License, Version 2.0 (the "License");
 // you may not use this file except in compliance with the License.
@@ -17,6 +18,7 @@ package android
 import (
 	"cmp"
 	"fmt"
+	"math/rand"
 	"reflect"
 	"strconv"
 	"strings"
@@ -28,6 +30,14 @@ var firstUniqueStringsTestCases = []struct {
 	in  []string
 	out []string
 }{
+	{
+		in:  nil,
+		out: nil,
+	},
+	{
+		in:  []string{},
+		out: []string{},
+	},
 	{
 		in:  []string{"a"},
 		out: []string{"a"},
@@ -65,7 +75,7 @@ var firstUniqueStringsTestCases = []struct {
 func TestFirstUniqueStrings(t *testing.T) {
 	f := func(t *testing.T, imp func([]string) []string, in, want []string) {
 		t.Helper()
-		out := imp(in)
+		out := imp(CopyOf(in))
 		if !reflect.DeepEqual(out, want) {
 			t.Errorf("incorrect output:")
 			t.Errorf("     input: %#v", in)
@@ -81,6 +91,29 @@ func TestFirstUniqueStrings(t *testing.T) {
 		t.Run("map", func(t *testing.T) {
 			f(t, firstUniqueMap[string], testCase.in, testCase.out)
 		})
+		t.Run("copy", func(t *testing.T) {
+			input := CopyOf(testCase.in)
+			out := FirstUniqueStrings(input)
+			if !reflect.DeepEqual(out, testCase.out) || !reflect.DeepEqual(input, testCase.in) {
+				t.Errorf("got %#v from input %#v, want %#v without modifying the input", out, input, testCase.out)
+			}
+		})
+	}
+}
+
+func TestFirstUniqueListComparable(t *testing.T) {
+	if got, want := firstUniqueList([]int{2, 1, 2, 3, 1}), []int{2, 1, 3}; !reflect.DeepEqual(got, want) {
+		t.Errorf("integers: got %v, want %v", got, want)
+	}
+	type item struct {
+		name string
+		id   int
+	}
+	if got, want := firstUniqueList([]item{{"a", 1}, {"a", 2}, {"a", 1}}), []item{{"a", 1}, {"a", 2}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("structs: got %v, want %v", got, want)
+	}
+	if got, want := firstUniqueList([]interface{}{nil, "a", 1, nil, "a"}), []interface{}{nil, "a", 1}; !reflect.DeepEqual(got, want) {
+		t.Errorf("interfaces: got %v, want %v", got, want)
 	}
 }
 
@@ -88,6 +121,14 @@ var lastUniqueStringsTestCases = []struct {
 	in  []string
 	out []string
 }{
+	{
+		in:  nil,
+		out: nil,
+	},
+	{
+		in:  []string{},
+		out: []string{},
+	},
 	{
 		in:  []string{"a"},
 		out: []string{"a"},
@@ -124,12 +165,42 @@ var lastUniqueStringsTestCases = []struct {
 
 func TestLastUniqueStrings(t *testing.T) {
 	for _, testCase := range lastUniqueStringsTestCases {
-		out := LastUniqueStrings(testCase.in)
+		out := LastUniqueStrings(CopyOf(testCase.in))
 		if !reflect.DeepEqual(out, testCase.out) {
 			t.Errorf("incorrect output:")
 			t.Errorf("     input: %#v", testCase.in)
 			t.Errorf("  expected: %#v", testCase.out)
 			t.Errorf("       got: %#v", out)
+		}
+	}
+}
+
+func TestLastUniqueStringsLarge(t *testing.T) {
+	for _, size := range []int{1, 8, 16, 32, 64, 127, 128, 129, 256, 1024} {
+		for _, unique := range []int{1, 8, 16, 17, max(1, size/3), size} {
+			t.Run(fmt.Sprintf("size=%d/unique=%d", size, unique), func(t *testing.T) {
+				input := make([]string, size, size+5)
+				for i := range input {
+					input[i] = strconv.Itoa(i % unique)
+				}
+				rand.New(rand.NewSource(int64(size))).Shuffle(len(input), func(i, j int) {
+					input[i], input[j] = input[j], input[i]
+				})
+				var want []string
+				for i, s := range input {
+					if !InList(s, input[i+1:]) {
+						want = append(want, s)
+					}
+				}
+				got := LastUniqueStrings(input)
+				if !reflect.DeepEqual(got, want) {
+					t.Fatalf("got %v, want %v", got, want)
+				}
+				// Preserve the existing in-place, tail-subslice behavior.
+				if &got[0] != &input[len(input)-len(got)] || cap(got) != cap(input)-(len(input)-len(got)) {
+					t.Fatal("result is not the expected subslice of the input")
+				}
+			})
 		}
 	}
 }
@@ -321,6 +392,54 @@ func TestRemoveListFromList(t *testing.T) {
 		t.Errorf("    filter: %#v", filter)
 		t.Errorf("  expected: %#v", expected)
 		t.Errorf("       got: %#v", out)
+	}
+}
+
+func TestFilterListsPreserveSemantics(t *testing.T) {
+	lists := [][]string{nil, {}}
+	filters := [][]string{nil, {}}
+	for _, size := range []int{1, 8, 16, 17, 32, 33, 64, 128, 256} {
+		list := make([]string, size)
+		filter := make([]string, size)
+		for i := range list {
+			list[i] = strconv.Itoa(i / 2)
+			filter[i] = strconv.Itoa((i / 2) * 3)
+		}
+		lists = append(lists, list)
+		filters = append(filters, filter)
+	}
+	for i, list := range lists {
+		for j, filter := range filters {
+			t.Run(fmt.Sprintf("list=%d/filter=%d", i, j), func(t *testing.T) {
+				originalList, originalFilter := CopyOf(list), CopyOf(filter)
+				var wantRemainder, wantFiltered []string
+				wantRemoved := make([]string, 0, len(list))
+				for _, s := range list {
+					if InList(s, filter) {
+						wantFiltered = append(wantFiltered, s)
+					} else {
+						wantRemainder = append(wantRemainder, s)
+						wantRemoved = append(wantRemoved, s)
+					}
+				}
+				remainder, filtered := FilterList(list, filter)
+				if !reflect.DeepEqual(remainder, wantRemainder) || !reflect.DeepEqual(filtered, wantFiltered) {
+					t.Errorf("FilterList: got (%v, %v), want (%v, %v)", remainder, filtered, wantRemainder, wantFiltered)
+				}
+				removed := RemoveListFromList(list, filter)
+				if !reflect.DeepEqual(removed, wantRemoved) {
+					t.Errorf("RemoveListFromList: got %#v, want %#v", removed, wantRemoved)
+				}
+				for _, result := range [][]string{remainder, filtered, removed} {
+					if len(result) > 0 {
+						result[0] = "modified result"
+					}
+				}
+				if !reflect.DeepEqual(list, originalList) || !reflect.DeepEqual(filter, originalFilter) {
+					t.Fatal("input list or filter was modified or aliased by a result")
+				}
+			})
+		}
 	}
 }
 
@@ -599,6 +718,9 @@ func Test_Shard(t *testing.T) {
 	}
 }
 
+var benchmarkStringsResult, benchmarkStringsFiltered []string
+var benchmarkEmptyStringFilter []string
+
 func BenchmarkFirstUniqueStrings(b *testing.B) {
 	implementations := []struct {
 		name string
@@ -628,10 +750,12 @@ func BenchmarkFirstUniqueStrings(b *testing.B) {
 	}
 
 	f := func(b *testing.B, imp func([]string) []string, s []string) {
+		work := make([]string, len(s))
+		b.ReportAllocs()
+		b.ResetTimer()
 		for i := 0; i < b.N; i++ {
-			b.ReportAllocs()
-			s = append([]string(nil), s...)
-			imp(s)
+			copy(work, s)
+			benchmarkStringsResult = imp(work)
 		}
 	}
 
@@ -646,6 +770,91 @@ func BenchmarkFirstUniqueStrings(b *testing.B) {
 						f(b, implementation.f, uniqueStrings[:n])
 					})
 				})
+			}
+		})
+	}
+}
+
+func BenchmarkLastUniqueStrings(b *testing.B) {
+	for _, size := range []int{8, 16, 32, 64, 128, 129, 256, 1024} {
+		for _, pattern := range []string{"same", "few", "mixed", "unique"} {
+			b.Run(fmt.Sprintf("%d/%s", size, pattern), func(b *testing.B) {
+				unique := size
+				switch pattern {
+				case "same":
+					unique = 1
+				case "few":
+					unique = 8
+				case "mixed":
+					unique = max(1, size/3)
+				}
+				input := make([]string, size)
+				for i := range input {
+					input[i] = strconv.Itoa(i % unique)
+				}
+				work := make([]string, size)
+				b.ReportAllocs()
+				b.ResetTimer()
+				for i := 0; i < b.N; i++ {
+					copy(work, input)
+					benchmarkStringsResult = LastUniqueStrings(work)
+				}
+			})
+		}
+	}
+}
+
+func BenchmarkFilterLists(b *testing.B) {
+	for _, sizes := range [][2]int{{1, 128}, {8, 8}, {32, 8}, {32, 32}, {128, 8}, {128, 32}, {128, 128}, {1024, 32}, {1024, 128}, {1024, 1024}} {
+		for _, pattern := range []string{"none", "mixed", "all"} {
+			list := make([]string, sizes[0])
+			filter := make([]string, sizes[1])
+			for i := range filter {
+				filter[i] = strconv.Itoa(i)
+			}
+			for i := range list {
+				value := i % len(filter)
+				switch pattern {
+				case "none":
+					value += len(filter)
+				case "mixed":
+					value = i % (2 * len(filter))
+				}
+				list[i] = strconv.Itoa(value)
+			}
+			name := fmt.Sprintf("%d/%d/%s", len(list), len(filter), pattern)
+			b.Run(name+"/filter", func(b *testing.B) {
+				b.ReportAllocs()
+				for i := 0; i < b.N; i++ {
+					benchmarkStringsResult, benchmarkStringsFiltered = FilterList(list, filter)
+				}
+			})
+			b.Run(name+"/remove", func(b *testing.B) {
+				b.ReportAllocs()
+				for i := 0; i < b.N; i++ {
+					benchmarkStringsResult = RemoveListFromList(list, filter)
+				}
+			})
+		}
+	}
+}
+
+func BenchmarkFilterListsEmptyFilter(b *testing.B) {
+	for _, size := range []int{0, 1, 8, 32, 128, 1024} {
+		list := make([]string, size)
+		for i := range list {
+			list[i] = strconv.Itoa(i)
+		}
+		b.Run(fmt.Sprintf("%d/filter", size), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				benchmarkStringsResult, benchmarkStringsFiltered = FilterList(list, benchmarkEmptyStringFilter)
+			}
+		})
+		b.Run(fmt.Sprintf("%d/remove", size), func(b *testing.B) {
+			b.ReportAllocs()
+			for i := 0; i < b.N; i++ {
+				benchmarkStringsResult = RemoveListFromList(list, benchmarkEmptyStringFilter)
 			}
 		})
 	}
