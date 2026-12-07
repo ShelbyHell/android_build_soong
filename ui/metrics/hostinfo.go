@@ -47,6 +47,9 @@ type MemInfo struct {
 
 	// The amount of available memory.
 	MemAvailable uint64
+
+	// The configured swap capacity, in bytes. This is not physical RAM.
+	SwapTotal uint64
 }
 
 // fillCpuInfo takes the key and value, converts the value
@@ -80,6 +83,8 @@ func (m *MemInfo) fillInfo(key, value string) {
 		m.MemFree = v
 	case "MemAvailable":
 		m.MemAvailable = v
+	case "SwapTotal":
+		m.SwapTotal = v
 	default:
 		// Ignore unknown keys
 	}

@@ -108,6 +108,7 @@ var expectedCpuInfo = &CpuInfo{
 var memData = []byte(`MemTotal:       1000 mB
 MemFree:        10240000
 MemAvailable:   3000 kB
+SwapTotal:      33554432 kB
 Buffers:         7177844 kB
 `)
 
@@ -115,4 +116,5 @@ var expectedMemInfo = &MemInfo{
 	MemTotal:     1048576000,
 	MemFree:      10240000,
 	MemAvailable: 3072000,
+	SwapTotal:    32 * 1024 * 1024 * 1024,
 }

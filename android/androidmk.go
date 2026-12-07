@@ -598,37 +598,31 @@ func (c *androidMkSingleton) GenerateBuildActions(ctx SingletonContext) {
 }
 
 func translateAndroidMk(ctx SingletonContext, absMkFile string, moduleInfoJSONPath WritablePath, mods []ModuleOrProxy) error {
-	buf := &bytes.Buffer{}
-
 	var moduleInfoJSONs []*ModuleInfoJSON
-
-	fmt.Fprintln(buf, "LOCAL_MODULE_MAKEFILE := $(lastword $(MAKEFILE_LIST))")
-
-	typeStats := make(map[string]int)
-	for _, mod := range mods {
-		err := translateAndroidMkModule(ctx, buf, &moduleInfoJSONs, mod)
-		if err != nil {
-			os.Remove(absMkFile)
-			return err
+	err := pathtools.WriteFileIfChangedFromWriter(absMkFile, 0666, func(w io.Writer) error {
+		fmt.Fprintln(w, "LOCAL_MODULE_MAKEFILE := $(lastword $(MAKEFILE_LIST))")
+		typeStats := make(map[string]int)
+		for _, mod := range mods {
+			if err := translateAndroidMkModule(ctx, w, &moduleInfoJSONs, mod); err != nil {
+				os.Remove(absMkFile)
+				return err
+			}
+			if ctx.IsPrimaryModule(mod) {
+				typeStats[ctx.ModuleType(mod)] += 1
+			}
 		}
-
-		if ctx.IsPrimaryModule(mod) {
-			typeStats[ctx.ModuleType(mod)] += 1
+		keys := []string{}
+		fmt.Fprintln(w, "\nSTATS.SOONG_MODULE_TYPE :=")
+		for k := range typeStats {
+			keys = append(keys, k)
 		}
-	}
-
-	keys := []string{}
-	fmt.Fprintln(buf, "\nSTATS.SOONG_MODULE_TYPE :=")
-	for k := range typeStats {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, mod_type := range keys {
-		fmt.Fprintln(buf, "STATS.SOONG_MODULE_TYPE +=", mod_type)
-		fmt.Fprintf(buf, "STATS.SOONG_MODULE_TYPE.%s := %d\n", mod_type, typeStats[mod_type])
-	}
-
-	err := pathtools.WriteFileIfChanged(absMkFile, buf.Bytes(), 0666)
+		sort.Strings(keys)
+		for _, modType := range keys {
+			fmt.Fprintln(w, "STATS.SOONG_MODULE_TYPE +=", modType)
+			fmt.Fprintf(w, "STATS.SOONG_MODULE_TYPE.%s := %d\n", modType, typeStats[modType])
+		}
+		return nil
+	})
 	if err != nil {
 		return err
 	}

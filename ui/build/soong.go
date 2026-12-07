@@ -38,6 +38,7 @@ import (
 	"github.com/google/blueprint"
 	"github.com/google/blueprint/bootstrap"
 	"github.com/google/blueprint/pathtools"
+	"github.com/google/blueprint/proptools"
 
 	"google.golang.org/protobuf/proto"
 )
@@ -187,6 +188,60 @@ type PrimaryBuilderFactory struct {
 	debugPort    string
 }
 
+// soongBuildEnvironment supplies runtime controls explicitly because soong_build
+// runs under env -i. Keep these settings local to graph generation, rather than
+// changing the environment of compiler and linker jobs.
+func soongBuildEnvironment(config Config) map[string]string {
+	env := make(map[string]string)
+	if ram := config.TotalRAM(); ram > 0 && ram <= 16*1024*1024*1024 {
+		// Collect garbage earlier and leave a third of physical RAM for the OS,
+		// desktop and build frontend. Swap (especially zram) is not extra RAM.
+		// GOMEMLIMIT is a soft Go runtime limit, not a cap on the live graph.
+		env["GOGC"] = "25"
+		env["GOMEMLIMIT"] = strconv.FormatUint(ram/3*2/(1024*1024), 10) + "MiB"
+		env["GOMAXPROCS"] = strconv.Itoa(min(4, max(1, config.Parallel())))
+		env["SOONG_MAX_ANALYSIS_JOBS"] = "8"
+		if ram >= 12*1024*1024*1024 && config.systemMemInfo != nil &&
+			config.systemMemInfo.SwapTotal >= 32*1024*1024*1024 {
+			// A full Android graph can retain over 24 GiB. A physical-RAM-only
+			// target forces nearly continuous GC when it cannot reclaim that
+			// graph. With substantial swap, allow bounded GC headroom around
+			// the live graph instead. Do not treat all swap as a usable budget.
+			env["GOMEMLIMIT"] = "28GiB"
+			// Use all requested host CPUs, but keep one analysis worker per
+			// CPU instead of Blueprint's usual two. GC and graph workers share
+			// the CPU budget without doubling simultaneous allocations.
+			cpus := min(runtime.NumCPU(), max(1, config.Parallel()))
+			env["GOMAXPROCS"] = strconv.Itoa(cpus)
+			env["SOONG_MAX_ANALYSIS_JOBS"] = strconv.Itoa(cpus)
+		}
+	}
+	for _, key := range []string{"GOGC", "GOMEMLIMIT", "GOMAXPROCS", "SOONG_MAX_ANALYSIS_JOBS"} {
+		if value, ok := config.Environment().Get(key); ok && value != "" {
+			env[key] = value
+		}
+	}
+	for key, value := range env {
+		env[key] = proptools.NinjaAndShellEscapeIncludingSpaces(value)
+	}
+	return env
+}
+
+func soongCPUProfile(config Config, tag string) string {
+	if value, ok := config.Environment().Get("SOONG_PROFILE_CPU"); ok {
+		if value == "" || value == "off" {
+			return ""
+		}
+		return value + "." + tag
+	}
+	// Record the actual hot functions on memory-constrained hosts so tuning
+	// can be based on a full analysis profile rather than helper benchmarks.
+	if ram := config.TotalRAM(); tag == soongBuildTag && ram > 0 && ram <= 16*1024*1024*1024 {
+		return filepath.Join(config.SoongOutDir(), "soong_build.cpu.pprof")
+	}
+	return ""
+}
+
 func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstrap.PrimaryBuilderInvocation {
 	commonArgs := make([]string, 0, 0)
 
@@ -214,7 +269,7 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 	}
 
 	commonArgs = append(commonArgs, "-l", filepath.Join(pb.config.FileListDir(), "Android.bp.list"))
-	invocationEnv := make(map[string]string)
+	invocationEnv := soongBuildEnvironment(config)
 	if pb.debugPort != "" {
 		//debug mode
 		commonArgs = append(commonArgs, "--delve_listen", pb.debugPort,
@@ -236,8 +291,8 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 
 	allArgs = append(allArgs, commonArgs...)
 	allArgs = append(allArgs, environmentArgs(pb.config, pb.name)...)
-	if profileCpu := os.Getenv("SOONG_PROFILE_CPU"); profileCpu != "" {
-		allArgs = append(allArgs, "--cpuprofile", profileCpu+"."+pb.name)
+	if profileCpu := soongCPUProfile(config, pb.name); profileCpu != "" {
+		allArgs = append(allArgs, "--cpuprofile", profileCpu)
 	}
 	if profileMem := os.Getenv("SOONG_PROFILE_MEM"); profileMem != "" {
 		allArgs = append(allArgs, "--memprofile", profileMem+"."+pb.name)

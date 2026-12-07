@@ -284,6 +284,14 @@ func StartBackgroundMetrics(config Config) {
 							{Name: proto.String("heap_overhead"), Value: proto.Int64(int64(heapOverhead))},
 							{Name: proto.String("other"), Value: proto.Int64(int64(otherMem))},
 						},
+					}, {
+						Name: proto.String("gc"),
+						Counters: []*soong_metrics_proto.PerfCounter{
+							{Name: proto.String("cycles"), Value: proto.Int64(int64(memStats.NumGC))},
+							{Name: proto.String("pause_total_ns"), Value: proto.Int64(int64(memStats.PauseTotalNs))},
+							{Name: proto.String("cpu_fraction_basis_points"), Value: proto.Int64(int64(memStats.GCCPUFraction * 10000))},
+							{Name: proto.String("heap_goal"), Value: proto.Int64(int64(memStats.NextGC))},
+						},
 					},
 				},
 			})

@@ -23,10 +23,12 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"android/soong/ui/logger"
+	"android/soong/ui/metrics"
 	smpb "android/soong/ui/metrics/metrics_proto"
 	"android/soong/ui/status"
 
@@ -40,6 +42,106 @@ func testContext() Context {
 		Writer:  &bytes.Buffer{},
 		Status:  &status.Status{},
 	}}
+}
+
+func TestSoongBuildEnvironment(t *testing.T) {
+	const gib = 1024 * 1024 * 1024
+	cpus := strconv.Itoa(min(12, runtime.NumCPU()))
+	tests := []struct {
+		name     string
+		ram      uint64
+		swap     uint64
+		parallel int
+		env      Environment
+		want     map[string]string
+	}{
+		{
+			name: "low RAM", ram: 16 * gib, parallel: 12,
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "10922MiB", "GOMAXPROCS": "4", "SOONG_MAX_ANALYSIS_JOBS": "8"},
+		},
+		{
+			name: "single job", ram: 16 * gib, parallel: 1,
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "10922MiB", "GOMAXPROCS": "1", "SOONG_MAX_ANALYSIS_JOBS": "8"},
+		},
+		{
+			name: "low RAM with substantial swap", ram: 16 * gib, swap: 50 * gib, parallel: 12,
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "28GiB", "GOMAXPROCS": cpus, "SOONG_MAX_ANALYSIS_JOBS": cpus},
+		},
+		{
+			name: "small swap keeps physical RAM budget", ram: 16 * gib, swap: 8 * gib, parallel: 12,
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "10922MiB", "GOMAXPROCS": "4", "SOONG_MAX_ANALYSIS_JOBS": "8"},
+		},
+		{
+			name: "smaller host keeps physical RAM budget", ram: 8 * gib, swap: 50 * gib, parallel: 12,
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "5461MiB", "GOMAXPROCS": "4", "SOONG_MAX_ANALYSIS_JOBS": "8"},
+		},
+		{
+			name: "memory override with substantial swap", ram: 16 * gib, swap: 50 * gib, parallel: 12,
+			env:  Environment{"GOMEMLIMIT=24GiB"},
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "24GiB", "GOMAXPROCS": cpus, "SOONG_MAX_ANALYSIS_JOBS": cpus},
+		},
+		{
+			name: "single job with substantial swap", ram: 16 * gib, swap: 50 * gib, parallel: 1,
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "28GiB", "GOMAXPROCS": "1", "SOONG_MAX_ANALYSIS_JOBS": "1"},
+		},
+		{
+			name: "independent analysis cap", ram: 16 * gib, swap: 50 * gib, parallel: 12,
+			env:  Environment{"SOONG_MAX_ANALYSIS_JOBS=6"},
+			want: map[string]string{"GOGC": "25", "GOMEMLIMIT": "28GiB", "GOMAXPROCS": cpus, "SOONG_MAX_ANALYSIS_JOBS": "6"},
+		},
+		{
+			name: "explicit overrides", ram: 16 * gib, parallel: 12,
+			env:  Environment{"GOGC=10", "GOMEMLIMIT=8GiB", "GOMAXPROCS=2", "UNRELATED=value"},
+			want: map[string]string{"GOGC": "10", "GOMEMLIMIT": "8GiB", "GOMAXPROCS": "2", "SOONG_MAX_ANALYSIS_JOBS": "8"},
+		},
+		{
+			name: "larger host", ram: 32 * gib, parallel: 12,
+			want: map[string]string{},
+		},
+		{
+			name: "unknown RAM", parallel: 12,
+			want: map[string]string{},
+		},
+		{
+			name: "overrides on larger host", ram: 32 * gib, parallel: 12,
+			env:  Environment{"GOGC=50", "GOMEMLIMIT=20GiB", "GOMAXPROCS=6"},
+			want: map[string]string{"GOGC": "50", "GOMEMLIMIT": "20GiB", "GOMAXPROCS": "6"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			config := Config{&configImpl{
+				totalRAM: tt.ram, parallel: tt.parallel, environ: &tt.env,
+				systemMemInfo: &metrics.MemInfo{SwapTotal: tt.swap},
+			}}
+			if got := soongBuildEnvironment(config); !reflect.DeepEqual(got, tt.want) {
+				t.Fatalf("runtime environment: got %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestSoongCPUProfile(t *testing.T) {
+	tests := []struct {
+		name, tag, want string
+		ram             uint64
+		env             Environment
+	}{
+		{name: "local analysis", tag: soongBuildTag, ram: 16 * 1024 * 1024 * 1024, want: "out/soong/soong_build.cpu.pprof"},
+		{name: "larger host", tag: soongBuildTag, ram: 32 * 1024 * 1024 * 1024},
+		{name: "docs", tag: soongDocsTag, ram: 16 * 1024 * 1024 * 1024},
+		{name: "explicit path", tag: soongBuildTag, env: Environment{"SOONG_PROFILE_CPU=profiles/soong"}, want: "profiles/soong.build"},
+		{name: "disabled", tag: soongBuildTag, ram: 16 * 1024 * 1024 * 1024, env: Environment{"SOONG_PROFILE_CPU=off"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tt.env.Set("OUT_DIR", "out")
+			config := Config{&configImpl{totalRAM: tt.ram, environ: &tt.env}}
+			if got := soongCPUProfile(config, tt.tag); got != tt.want {
+				t.Fatalf("CPU profile: got %q, want %q", got, tt.want)
+			}
+		})
+	}
 }
 
 func TestConfigParseArgsJK(t *testing.T) {
