@@ -30,7 +30,7 @@ def __step_config(ctx, vars, step_config):
         step_config["rules"].extend([
             {
                 "name": "rewrapper",
-                "command_prefix": "prebuilts/remoteexecution-client/live//rewrapper ",
+                "command_prefix": "prebuilts/remoteexecution-client/buildbuddyfix/rewrapper ",
                 "timeout": "2m",
                 "use_remote_exec_wrapper": True,
             },
