@@ -5,10 +5,13 @@ package {
 bootstrap_go_package {
     name: "soong-remoteexec",
     pkgPath: "android/soong/remoteexec",
+    deps: ["blueprint-pathtools"],
     srcs: [
+        "analysis.go",
         "remoteexec.go",
     ],
     testSrcs: [
+        "analysis_test.go",
         "remoteexec_test.go",
     ],
     pluginFor: ["soong_build"],

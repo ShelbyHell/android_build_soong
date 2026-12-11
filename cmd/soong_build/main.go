@@ -27,6 +27,7 @@ import (
 
 	"android/soong/android"
 	"android/soong/android/allowlists"
+	"android/soong/remoteexec"
 	"android/soong/shared"
 
 	androidProtobuf "google.golang.org/protobuf/android"
@@ -46,6 +47,9 @@ var (
 	delvePath   string
 
 	cmdlineArgs android.CmdArgs
+
+	rbeAnalysisClient string
+	rbeAnalysisWorker string
 )
 
 const configCacheFile = "config.cache"
@@ -90,6 +94,8 @@ func init() {
 	flag.StringVar(&cmdlineArgs.PartialAnalysisTargetsFromFile, "partial-analysis-targets-from-file", "", "partial analysis targets from file")
 	flag.BoolVar(&cmdlineArgs.IncrementalProviderTest, "incremental-provider-test", false, "test incremental providers restoring")
 	flag.StringVar(&cmdlineArgs.IncrementalDebugFile, "incremental-debug-file", "", "incremental debug file")
+	flag.StringVar(&rbeAnalysisClient, "rbe-analysis-client", "", "Local reproxy configuration for remote analysis")
+	flag.StringVar(&rbeAnalysisWorker, "rbe-analysis-worker", "", "Remote analysis request (internal)")
 
 	// Disable deterministic randomization in the protobuf package, so incremental
 	// builds with unrelated Soong changes don't trigger large rebuilds (since we
@@ -291,6 +297,37 @@ func parseAvailableEnv() shared.EnvFileData {
 func main() {
 	flag.Parse()
 
+	if rbeAnalysisClient != "" {
+		var args []string
+		flag.Visit(func(f *flag.Flag) {
+			if f.Name != "top" && f.Name != "rbe-analysis-client" && f.Name != "rbe-analysis-worker" {
+				args = append(args, "--"+f.Name+"="+f.Value.String())
+			}
+		})
+		args = append(args, flag.Args()...)
+		maybeQuit(remoteexec.RunSoongAnalysis(shared.JoinPath(topDir, rbeAnalysisClient), remoteexec.AnalysisRequest{
+			SourceDir: topDir, OutDir: cmdlineArgs.OutDir, SoongOutDir: cmdlineArgs.SoongOutDir,
+			OutputFile: cmdlineArgs.OutFile, VariablesFile: cmdlineArgs.SoongVariables,
+			AvailableEnvFile: availableEnvFile, ModuleListFile: cmdlineArgs.ModuleListFile,
+			Args: args,
+		}), "RBE analysis")
+		return
+	}
+	if rbeAnalysisWorker != "" {
+		maybeQuit(remoteexec.RunSoongAnalysisWorker(rbeAnalysisWorker, func(root string) error {
+			topDir = root
+			if err := os.Chdir("/"); err != nil {
+				return err
+			}
+			runSoongBuild()
+			return nil
+		}), "RBE analysis worker")
+		return
+	}
+	runSoongBuild()
+}
+
+func runSoongBuild() {
 	if cmdlineArgs.Memprofile == "" {
 		// Go enables memory profile collection automatically if any references
 		// are linked in to the binary.

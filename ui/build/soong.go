@@ -15,6 +15,7 @@
 package build
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -29,6 +30,7 @@ import (
 	"time"
 	"unicode"
 
+	"android/soong/remoteexec"
 	"android/soong/ui/tracer"
 
 	"android/soong/ui/metrics"
@@ -346,6 +348,9 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 	availableEnvFile := pb.config.AvailableEnvFile()
 	allArgs = append(allArgs, commonArgs...)
 	allArgs = append(allArgs, "--available_env", availableEnvFile)
+	if pb.name == soongBuildTag && config.Environment().IsEnvTrue("SOONG_ANALYSIS_WITH_RBE") {
+		allArgs = append(allArgs, "--rbe-analysis-client", remoteexec.AnalysisClientFile(config.SoongOutDir()))
+	}
 	if profileCpu := os.Getenv("SOONG_PROFILE_CPU"); profileCpu != "" {
 		allArgs = append(allArgs, "--cpuprofile", profileCpu+"."+pb.name)
 	}
@@ -357,6 +362,11 @@ func (pb PrimaryBuilderFactory) primaryBuilderInvocation(config Config) bootstra
 	implicits := []string{
 		pb.output + ".glob_results",
 		availableEnvFile,
+	}
+	if pb.name == soongBuildTag && config.Environment().IsEnvTrue("SOONG_ANALYSIS_WITH_RBE") {
+		implicits = append(implicits, remoteexec.AnalysisConfigFile(config.SoongOutDir()))
+		extraInputs, _ := config.Environment().Get("SOONG_ANALYSIS_RBE_INPUTS")
+		implicits = append(implicits, strings.Fields(extraInputs)...)
 	}
 	if pb.config.partialAnalysisTargetsFromFile != "" {
 		timestamp := pb.config.PartialAnalysisTimestamp()
@@ -713,6 +723,9 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 	if err := migrateOutputSymlinks(ctx, config); err != nil {
 		ctx.Fatalf("failed to migrate output directory to current TOP dir: %v", err)
 	}
+	if err := prepareRemoteSoongAnalysis(config); err != nil {
+		ctx.Fatalf("failed to configure RBE analysis: %v", err)
+	}
 
 	// This is done unconditionally, but does not take a measurable amount of time
 	bootstrapBlueprint(ctx, config)
@@ -808,7 +821,9 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 				if config.Environment().IsEnvTrue("SOONG_SISO_NETWORK") {
 					ninjaArgs = append(ninjaArgs, "--block_action_network_access")
 				}
-				if config.UseRBE() && !config.environ.IsFalse("SOONG_BOOTSTRAP_WITH_RBE") {
+				if config.UseRewrapper() {
+					ninjaArgs = append(ninjaArgs, "--project=", "--reapi_address=", "--reapi_instance=")
+				} else if config.UseNativeREAPI() && !config.environ.IsFalse("SOONG_BOOTSTRAP_WITH_RBE") {
 					ninjaArgs = append(ninjaArgs, "--write_reclient_metrics_logs")
 					if config.UseRBEproxy() {
 						ctx.Verbosef("with rbeproxy\n")
@@ -997,6 +1012,61 @@ func runSoong(ctx Context, config Config, enforceNoSoongOutput bool) {
 		distFile(ctx, config, config.SisoFsStateFile(true), "soong_ui/bootstrap")
 		distFile(ctx, config, config.SisoFilegroupsFile(true), "soong_ui/bootstrap")
 	}
+}
+
+func prepareRemoteSoongAnalysis(config Config) error {
+	if !config.Environment().IsEnvTrue("SOONG_ANALYSIS_WITH_RBE") {
+		return nil
+	}
+	if config.JsonModuleGraph() || config.SoongDocs() || config.incrementalBuildActions ||
+		config.incrementalProviderTest || len(config.partialAnalysisTargets) > 0 ||
+		config.partialAnalysisTargetsFromFile != "" || config.moduleDebugFile != "" || config.incrementalDebugFile != "" ||
+		os.Getenv("SOONG_DELVE") != "" || os.Getenv("SOONG_PROFILE_CPU") != "" || os.Getenv("SOONG_PROFILE_MEM") != "" {
+		return fmt.Errorf("RBE analysis does not support module graphs, docs, incremental or partial analysis, debugging or profiling")
+	}
+	if !config.UseRewrapper() {
+		return fmt.Errorf("SOONG_ANALYSIS_WITH_RBE requires USE_RBE=true and USE_REWRAPPER=true")
+	}
+	server, _ := config.Environment().Get("RBE_server_address")
+	if server == "" {
+		return fmt.Errorf("RBE_server_address is empty; start reproxy before remote analysis")
+	}
+	platform, _ := config.Environment().Get("SOONG_ANALYSIS_RBE_PLATFORM")
+	if platform == "" {
+		platform, _ = config.Environment().Get("RBE_platform")
+	}
+	if platform == "" {
+		platform = "OSFamily=Linux," + defaultRBEPlatform
+	}
+	extraInputs, _ := config.Environment().Get("SOONG_ANALYSIS_RBE_INPUTS")
+	client := remoteexec.AnalysisClient{
+		Rewrapper:     filepath.Join(config.rbeDir(), "rewrapper"),
+		ServerAddress: server,
+		Platform:      platform,
+		ExtraInputs:   strings.Fields(extraInputs),
+	}
+	data, err := json.Marshal(client)
+	if err != nil {
+		return err
+	}
+	name := remoteexec.AnalysisClientFile(config.SoongOutDir())
+	if err := os.MkdirAll(filepath.Dir(name), 0755); err != nil {
+		return err
+	}
+	// The socket changes between invocations, but is transport state rather than
+	// a graph dependency. Keep it out of the bootstrap command and its inputs.
+	if err := pathtools.WriteFileIfChanged(name, data, 0600); err != nil {
+		return err
+	}
+	// Platform and extra inputs affect the analysis result, unlike the socket.
+	data, err = json.Marshal(struct {
+		Platform    string
+		ExtraInputs []string
+	}{client.Platform, client.ExtraInputs})
+	if err != nil {
+		return err
+	}
+	return pathtools.WriteFileIfChanged(remoteexec.AnalysisConfigFile(config.SoongOutDir()), data, 0644)
 }
 
 // checkGlobs manages the globs that cause soong to rerun.

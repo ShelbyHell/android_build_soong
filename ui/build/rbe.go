@@ -67,16 +67,25 @@ func rbeCommand(config Config, rbeCmd string) (string, error) {
 var defaultRBEPlatform = "container-image=" + remoteexec.DefaultImage
 
 func getRBEVars(ctx Context, config Config) map[string]string {
+	// Requests contain the expanded input list. Full graph analysis can include
+	// millions of source files, so it needs more room than compilation actions.
+	maxListenSizeKB := 16 * 1024
+	if config.environ.IsEnvTrue("SOONG_ANALYSIS_WITH_RBE") {
+		maxListenSizeKB = 512 * 1024
+	}
+	maxListenSize, _ := config.environ.Get("RBE_max_listen_size_kb")
+	if maxListenSize == "" {
+		maxListenSize = strconv.Itoa(maxListenSizeKB)
+	}
 	vars := map[string]string{
-		"RBE_log_dir":          config.rbeProxyLogsDir(),
-		"RBE_re_proxy":         config.rbeReproxy(),
-		"RBE_exec_root":        config.rbeExecRoot(),
-		"RBE_output_dir":       config.rbeProxyLogsDir(),
-		"RBE_proxy_log_dir":    config.rbeProxyLogsDir(),
-		"RBE_cache_dir":        config.rbeCacheDir(),
-		"RBE_download_tmp_dir": config.rbeDownloadTmpDir(),
-		// bump the maximum size a command's stdout can be before being truncated
-		"RBE_max_listen_size_kb": strconv.Itoa(16 * 1024),
+		"RBE_log_dir":            config.rbeProxyLogsDir(),
+		"RBE_re_proxy":           config.rbeReproxy(),
+		"RBE_exec_root":          config.rbeExecRoot(),
+		"RBE_output_dir":         config.rbeProxyLogsDir(),
+		"RBE_proxy_log_dir":      config.rbeProxyLogsDir(),
+		"RBE_cache_dir":          config.rbeCacheDir(),
+		"RBE_download_tmp_dir":   config.rbeDownloadTmpDir(),
+		"RBE_max_listen_size_kb": maxListenSize,
 		"RBE_platform":           config.rbePlatform(),
 		"RBE_container_image":    config.rbeContainerImage(),
 	}

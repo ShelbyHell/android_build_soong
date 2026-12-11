@@ -48,6 +48,11 @@ When developing, refactoring, or debugging Soong code, you MUST use the followin
 ### 4. Product Variables & `fsgen` Encapsulation
 * **`fsgen` Authority**: `build/soong/fsgen` is the sole authority for translating Make product variables into Soong filesystem and module properties. NEVER read Make product variables directly within individual module implementations.
 
+### 5. Remote Soong Analysis
+* `SOONG_ANALYSIS_WITH_RBE` dispatches the primary builder through reclient before Blueprint evaluation. Keep transport I/O in the launcher/worker entry points in `remoteexec/analysis.go`, outside mutators.
+* Keep the local transport file out of remote inputs and Ninja dependencies. Platform and extra-input settings belong in the stable analysis configuration dependency.
+* Preserve the source namespace and all analysis side outputs. Stage and validate downloads, relocate binary globs through `pathtools`, preserve identical side-output timestamps, and install the primary Ninja file last. Never return all of `OUT_DIR` or silently fall back to local analysis.
+
 ## Key Directories for Navigation
 * `build/soong/android`: Core architecture, mutator graph engine, `ModuleProxy`, `RuleBuilder`, and provider APIs
 * `build/soong/cc`: C/C++ module rules, NDK/LLVM integration, compiler flags, LTO, and sanitizers
