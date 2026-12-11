@@ -77,7 +77,13 @@ inside the physical source tree and cannot be a symlink. Restored output parents
 must also be directories without symlinks. Input symlinks are recreated on the
 worker without uploading their targets separately; targets outside the checkout
 must be available in the execution image. Module graph and documentation modes,
-incremental or partial analysis, debugging and profiling are rejected.
+partial analysis, debugging and profiling are rejected.
+
+When a release enables incremental analysis by default, remote analysis selects
+full graph analysis automatically. An explicit `SOONG_INCREMENTAL_ANALYSIS=true`
+or `--incremental-build-actions` is a conflict: set
+`SOONG_INCREMENTAL_ANALYSIS=false` and remove that command-line flag. Configuration
+errors list the active incompatible settings.
 
 The worker rebases setup paths to its execution root, then returns an archive of
 new or changed analysis outputs. The client validates and stages the archive,

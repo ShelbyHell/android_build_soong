@@ -1018,11 +1018,30 @@ func prepareRemoteSoongAnalysis(config Config) error {
 	if !config.Environment().IsEnvTrue("SOONG_ANALYSIS_WITH_RBE") {
 		return nil
 	}
-	if config.JsonModuleGraph() || config.SoongDocs() || config.incrementalBuildActions ||
-		config.incrementalProviderTest || len(config.partialAnalysisTargets) > 0 ||
-		config.partialAnalysisTargetsFromFile != "" || config.moduleDebugFile != "" || config.incrementalDebugFile != "" ||
-		os.Getenv("SOONG_DELVE") != "" || os.Getenv("SOONG_PROFILE_CPU") != "" || os.Getenv("SOONG_PROFILE_MEM") != "" {
-		return fmt.Errorf("RBE analysis does not support module graphs, docs, incremental or partial analysis, debugging or profiling")
+	var incompatible []string
+	for _, setting := range []struct {
+		enabled bool
+		name    string
+	}{
+		{config.JsonModuleGraph(), "json-module-graph"},
+		{config.SoongDocs(), "soong_docs"},
+		{config.incrementalBuildActions && config.incrementalBuildActionsExplicitlySet,
+			"incremental analysis (set SOONG_INCREMENTAL_ANALYSIS=false and remove --incremental-build-actions)"},
+		{config.incrementalProviderTest, "--incremental-provider-test"},
+		{len(config.partialAnalysisTargets) > 0, "SOONG_PARTIAL_ANALYSIS"},
+		{config.partialAnalysisTargetsFromFile != "", "SOONG_ATTEMPT_PARTIAL_ANALYSIS"},
+		{config.moduleDebugFile != "", "GENERATE_SOONG_DEBUG"},
+		{config.incrementalDebugFile != "", "GENERATE_INCREMENTAL_DEBUG"},
+		{os.Getenv("SOONG_DELVE") != "", "SOONG_DELVE"},
+		{os.Getenv("SOONG_PROFILE_CPU") != "", "SOONG_PROFILE_CPU"},
+		{os.Getenv("SOONG_PROFILE_MEM") != "", "SOONG_PROFILE_MEM"},
+	} {
+		if setting.enabled {
+			incompatible = append(incompatible, setting.name)
+		}
+	}
+	if len(incompatible) > 0 {
+		return fmt.Errorf("RBE analysis requires full graph analysis; incompatible settings: %s", strings.Join(incompatible, ", "))
 	}
 	if !config.UseRewrapper() {
 		return fmt.Errorf("SOONG_ANALYSIS_WITH_RBE requires USE_RBE=true and USE_REWRAPPER=true")
@@ -1066,7 +1085,13 @@ func prepareRemoteSoongAnalysis(config Config) error {
 	if err != nil {
 		return err
 	}
-	return pathtools.WriteFileIfChanged(remoteexec.AnalysisConfigFile(config.SoongOutDir()), data, 0644)
+	if err := pathtools.WriteFileIfChanged(remoteexec.AnalysisConfigFile(config.SoongOutDir()), data, 0644); err != nil {
+		return err
+	}
+	// Releases can enable incremental analysis by default, but remote workers
+	// start without the local graph cache and must generate the complete graph.
+	config.incrementalBuildActions = false
+	return nil
 }
 
 // checkGlobs manages the globs that cause soong to rerun.

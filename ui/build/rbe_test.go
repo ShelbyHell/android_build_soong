@@ -263,11 +263,57 @@ func TestRemoteSoongAnalysisConfiguration(t *testing.T) {
 	}
 }
 
-func TestRemoteSoongAnalysisDisabledAndUnsupportedModes(t *testing.T) {
-	for _, mode := range []string{"disabled", "rbe-disabled", "native-reapi", "no-socket", "incremental", "partial", "docs", "module-graph", "debug"} {
-		t.Run(mode, func(t *testing.T) {
+func TestRemoteSoongAnalysisUsesFullGraph(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		remote      bool
+		incremental bool
+		explicit    bool
+	}{
+		{name: "release default", remote: true, incremental: true},
+		{name: "explicitly disabled", remote: true, explicit: true},
+		{name: "remote disabled", incremental: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
 			config := remoteAnalysisTestConfig(t)
-			switch mode {
+			config.environ.Set("SOONG_ANALYSIS_WITH_RBE", fmt.Sprint(tt.remote))
+			config.incrementalBuildActions = tt.incremental
+			config.incrementalBuildActionsExplicitlySet = tt.explicit
+			if err := prepareRemoteSoongAnalysis(config); err != nil {
+				t.Fatal(err)
+			}
+			if want := tt.incremental && !tt.remote; config.incrementalBuildActions != want {
+				t.Fatalf("incremental analysis = %t, want %t", config.incrementalBuildActions, want)
+			}
+		})
+	}
+}
+
+func TestRemoteSoongAnalysisDisabledAndUnsupportedModes(t *testing.T) {
+	for _, tt := range []struct {
+		mode    string
+		wantErr string
+	}{
+		{mode: "disabled"},
+		{mode: "rbe-disabled", wantErr: "USE_RBE=true"},
+		{mode: "native-reapi", wantErr: "USE_REWRAPPER=true"},
+		{mode: "no-socket", wantErr: "RBE_server_address"},
+		{mode: "incremental-env", wantErr: "SOONG_INCREMENTAL_ANALYSIS=false"},
+		{mode: "incremental-arg", wantErr: "--incremental-build-actions"},
+		{mode: "provider-test", wantErr: "--incremental-provider-test"},
+		{mode: "partial", wantErr: "SOONG_PARTIAL_ANALYSIS"},
+		{mode: "partial-file", wantErr: "SOONG_ATTEMPT_PARTIAL_ANALYSIS"},
+		{mode: "docs", wantErr: "soong_docs"},
+		{mode: "module-graph", wantErr: "json-module-graph"},
+		{mode: "module-debug", wantErr: "GENERATE_SOONG_DEBUG"},
+		{mode: "incremental-debug", wantErr: "GENERATE_INCREMENTAL_DEBUG"},
+		{mode: "debug", wantErr: "SOONG_DELVE"},
+		{mode: "cpu-profile", wantErr: "SOONG_PROFILE_CPU"},
+		{mode: "mem-profile", wantErr: "SOONG_PROFILE_MEM"},
+	} {
+		t.Run(tt.mode, func(t *testing.T) {
+			config := remoteAnalysisTestConfig(t)
+			switch tt.mode {
 			case "disabled":
 				config.environ.Set("SOONG_ANALYSIS_WITH_RBE", "false")
 			case "rbe-disabled":
@@ -276,23 +322,56 @@ func TestRemoteSoongAnalysisDisabledAndUnsupportedModes(t *testing.T) {
 				config.environ.Set("USE_REWRAPPER", "false")
 			case "no-socket":
 				config.environ.Set("RBE_server_address", "")
-			case "incremental":
+			case "incremental-env":
 				config.incrementalBuildActions = true
+				config.incrementalBuildActionsExplicitlySet = true
+			case "incremental-arg":
+				config.parseArgs(testContext(), []string{"--incremental-build-actions"})
+			case "provider-test":
+				config.incrementalProviderTest = true
 			case "partial":
+				config.partialAnalysisTargets = "fixture"
+			case "partial-file":
 				config.partialAnalysisTargetsFromFile = "targets.txt"
 			case "docs":
 				config.soongDocs = true
 			case "module-graph":
 				config.jsonModuleGraph = true
+			case "module-debug":
+				config.moduleDebugFile = "soong-debug-info.json"
+			case "incremental-debug":
+				config.incrementalDebugFile = "incremental-debug-info.json"
 			case "debug":
 				t.Setenv("SOONG_DELVE", "1234")
+			case "cpu-profile":
+				t.Setenv("SOONG_PROFILE_CPU", "cpu.pprof")
+			case "mem-profile":
+				t.Setenv("SOONG_PROFILE_MEM", "mem.pprof")
 			}
-			if err := prepareRemoteSoongAnalysis(config); (err != nil) != (mode != "disabled") {
-				t.Fatalf("mode %s: %v", mode, err)
+			err := prepareRemoteSoongAnalysis(config)
+			if tt.wantErr == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tt.wantErr, err)
 			}
 			if _, err := os.Stat(remoteexec.AnalysisClientFile(config.SoongOutDir())); !os.IsNotExist(err) {
 				t.Fatalf("unsupported/disabled mode wrote transport state: %v", err)
 			}
 		})
+	}
+}
+
+func TestRemoteSoongAnalysisReportsAllConflicts(t *testing.T) {
+	config := remoteAnalysisTestConfig(t)
+	config.soongDocs = true
+	config.incrementalProviderTest = true
+	t.Setenv("SOONG_PROFILE_CPU", "cpu.pprof")
+	err := prepareRemoteSoongAnalysis(config)
+	for _, name := range []string{"soong_docs", "--incremental-provider-test", "SOONG_PROFILE_CPU"} {
+		if err == nil || !strings.Contains(err.Error(), name) {
+			t.Fatalf("error omitted %s: %v", name, err)
+		}
 	}
 }

@@ -1444,6 +1444,7 @@ func (c *configImpl) parseArgs(ctx Context, args []string) {
 			c.buildFromSourceStub = true
 		} else if arg == "--incremental-build-actions" {
 			c.incrementalBuildActions = true
+			c.incrementalBuildActionsExplicitlySet = true
 		} else if arg == "--incremental-provider-test" {
 			c.incrementalProviderTest = true
 		} else if strings.HasPrefix(arg, "--build-command=") {
