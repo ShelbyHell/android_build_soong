@@ -320,7 +320,8 @@ func testAnalysisRewrapper(args []string) error {
 		flags[key] = value
 	}
 	for flag, want := range map[string]string{"exec_strategy": "remote", "remote_accept_cache": "false",
-		"remote_update_cache": "false", "canonicalize_working_dir": "false"} {
+		"remote_update_cache": "false", "canonicalize_working_dir": "false",
+		"labels": "type=tool,shallow=true"} {
 		if flags[flag] != want {
 			return fmt.Errorf("unsafe rewrapper setting %s=%s", flag, flags[flag])
 		}

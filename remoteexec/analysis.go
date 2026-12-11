@@ -194,7 +194,7 @@ func RunSoongAnalysis(clientFile string, request AnalysisRequest) error {
 		"--server_address=" + client.ServerAddress,
 		"--exec_root=" + root,
 		"--exec_strategy=remote",
-		"--labels=type=tool,tool=soong_analysis,shallow=true",
+		"--labels=type=tool,shallow=true",
 		"--input_list_paths=" + inputList,
 		"--canonicalize_working_dir=false",
 		"--env_var_allowlist=PATH",

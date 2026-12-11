@@ -37,7 +37,9 @@ unset USE_RBEPROXY NOSTART_RBE
 
 Keep the existing reproxy service and authentication settings. Siso runs the
 launcher locally, and the launcher submits one remote action through
-`rewrapper`. Execution errors fail the analysis; there is no local fallback.
+`rewrapper` with the generic `type=tool,shallow=true` labels. Reclient uses the
+`tool` label to select an input processor, so it cannot contain a custom analysis
+name. Execution errors fail the analysis; there is no local fallback.
 Native Siso REAPI is disabled for bootstrap when using rewrapper.
 
 The first run can upload a substantial part of the checkout. Analysis plugins

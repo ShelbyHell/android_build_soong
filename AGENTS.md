@@ -50,6 +50,7 @@ When developing, refactoring, or debugging Soong code, you MUST use the followin
 
 ### 5. Remote Soong Analysis
 * `SOONG_ANALYSIS_WITH_RBE` dispatches the primary builder through reclient before Blueprint evaluation. Keep transport I/O in the launcher/worker entry points in `remoteexec/analysis.go`, outside mutators.
+* Use reclient's generic `type=tool,shallow=true` labels for analysis. A custom `tool` label changes input-processor selection and is unsupported.
 * Keep the local transport file out of remote inputs and Ninja dependencies. Platform and extra-input settings belong in the stable analysis configuration dependency.
 * Remote analysis overrides the release's incremental default with full analysis. Preserve explicit requests as conflicts and report the active incompatible settings.
 * Preserve the source namespace and all analysis side outputs. Stage and validate downloads, relocate binary globs through `pathtools`, preserve identical side-output timestamps, and install the primary Ninja file last. Never return all of `OUT_DIR` or silently fall back to local analysis.
